@@ -4,7 +4,7 @@ Agent 模式工具链 —— 六把工业级武器 (MySQL 物理并网版 + 时�
 武器清单:
   1. tavily_search_tool        — Tavily 联网情报检索
   2. patch_resume_tool         — 简历局部微创手术刀 (物理 MySQL INSERT/UPDATE)
-  3. save_user_profile_tool    — 用户意图长期记忆冰冻 (物理 MySQL Upsert)
+  3. save_user_profile_tool    — 会话级求职画像冰冻 (物理 MySQL Upsert)
   4. get_current_system_time   — 数字手表 (实时系统时间感知)
   5. probe_host_environment    — 宿主环境探针 (操作系统与硬件感知)
   6. calculate_precise_metrics — 高精度 STAR 数据计算器 (反心算安全网关)
@@ -41,6 +41,19 @@ def _extract_user_id(config: RunnableConfig | None = None) -> str:
         if user_id:
             return user_id
     return "unknown"
+
+
+def _extract_thread_id(config: RunnableConfig | None = None) -> str:
+    """从 LangGraph RunnableConfig 中提取会话标识 (thread_id)。
+
+    画像的记忆作用域 = 单次会话；脱离图直接调用（如单元测试）时
+    回退到 adhoc::{user_id}，保证不跨用户串数据。
+    """
+    if config and isinstance(config, dict):
+        thread_id = config.get("configurable", {}).get("thread_id", "")
+        if thread_id:
+            return thread_id
+    return f"adhoc::{_extract_user_id(config)}"
 
 
 # ==========================================
@@ -184,7 +197,7 @@ patch_resume_tool.handle_tool_error = True
 
 
 # ==========================================
-# 🧊 武器三：用户意图与长期记忆冰冻工具 (MySQL Upsert 版)
+# 🧊 武器三：会话级求职画像冰冻工具 (MySQL Upsert 版)
 # ==========================================
 
 class SaveProfileInput(BaseModel):
@@ -209,13 +222,14 @@ def save_user_profile_tool(key: str, value: str, config: RunnableConfig = None) 
     """
     在多轮拉锯聊天中，当大模型敏锐地捕捉到用户的核心求职倾向、心仪大厂、
     或者个人不经意间吐露出的关键高光技术栈时，
-    主动调用此工具将核心画像特征冰冻沉淀。
+    主动调用此工具将核心画像特征冰冻沉淀（仅作用于当前会话）。
     """
+    thread_id = _extract_thread_id(config)
     user_id = _extract_user_id(config)
     try:
         with get_session() as session:
             stmt = select(UserProfile).where(
-                UserProfile.user_id == user_id,
+                UserProfile.thread_id == thread_id,
                 UserProfile.profile_key == key,
             )
             profile = session.scalars(stmt).first()
@@ -224,14 +238,17 @@ def save_user_profile_tool(key: str, value: str, config: RunnableConfig = None) 
                 profile.profile_value = value
             else:
                 profile = UserProfile(
-                    user_id=user_id, profile_key=key, profile_value=value
+                    thread_id=thread_id,
+                    user_id=user_id if user_id != "unknown" else None,
+                    profile_key=key,
+                    profile_value=value,
                 )
                 session.add(profile)
 
             session.commit()
             logger.info(
-                f"[MySQL_UPSERT_SUCCESS] 用户 [{user_id}] "
-                f"画像特征 [{key} -> {value}] 成功并网长期记忆库！"
+                f"[MySQL_UPSERT_SUCCESS] 会话 [{thread_id}] "
+                f"画像特征 [{key} -> {value}] 成功并网会话记忆库！"
             )
             return (
                 f"【系统通知】: 用户画像 [{key} -> {value}] 已更新，状态：同步就位。"
@@ -240,7 +257,7 @@ def save_user_profile_tool(key: str, value: str, config: RunnableConfig = None) 
         raise
     except Exception:
         raise ToolException(
-            f"长期记忆物理并网异常：画像特征 [{key}] 写入失败。"
+            f"会话记忆物理并网异常：画像特征 [{key}] 写入失败。"
             f"请稍后重试或检查数据库连接状态。"
         )
 
@@ -310,36 +327,34 @@ def calculate_precise_metrics(expression: str) -> str:
 calculate_precise_metrics.handle_tool_error = True
 
 
-def get_user_profile(user_id: str = "") -> dict[str, str]:
-    """获取当前用户的物理记忆字典，用于控制台及调试审计。"""
-    if not user_id:
-        return {}
+def get_user_profile(thread_id: str = "") -> dict[str, str]:
+    """获取当前会话的画像字典；未指定 thread_id 时对齐工具侧 adhoc 回退作用域。"""
+    thread_id = thread_id or "adhoc::unknown"
     try:
         with get_session() as session:
-            stmt = select(UserProfile).where(UserProfile.user_id == user_id)
+            stmt = select(UserProfile).where(UserProfile.thread_id == thread_id)
             profiles = session.scalars(stmt).all()
             return {p.profile_key: p.profile_value for p in profiles}
     except Exception:
         return {}
 
 
-def clear_user_profile(user_id: str = "") -> None:
-    """一键清空该用户的物理画像长期记忆。"""
-    if not user_id:
-        return
+def clear_user_profile(thread_id: str = "") -> None:
+    """一键清空指定会话的画像记忆。"""
+    thread_id = thread_id or "adhoc::unknown"
     try:
         with get_session() as session:
-            stmt = select(UserProfile).where(UserProfile.user_id == user_id)
+            stmt = select(UserProfile).where(UserProfile.thread_id == thread_id)
             profiles = session.scalars(stmt).all()
             for p in profiles:
                 session.delete(p)
             session.commit()
             logger.info(
-                f"[MySQL_DELETE_SUCCESS] 用户 [{user_id}] "
-                f"的物理长期记忆库执行了彻底擦除"
+                f"[MySQL_DELETE_SUCCESS] 会话 [{thread_id}] "
+                f"的画像记忆执行了彻底擦除"
             )
     except Exception as e:
-        logger.error(f"清空长期记忆物理故障: {str(e)}")
+        logger.error(f"清空会话画像物理故障: {str(e)}")
 
 
 # ==========================================

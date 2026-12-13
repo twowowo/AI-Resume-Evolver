@@ -4,7 +4,7 @@ SQLAlchemy 2.0 现代 ORM 声明式映射模型
 表结构:
   1. users          — 登录账密认证 (v5.2 JWT 认证系统)
   2. user_resumes   — 简历四章节微创手术刀持久化 (user_id 唯一，按章节 UPDATE)
-  3. user_profiles  — 用户求职意图长期画像记忆 (user_id + profile_key 联合唯一，幂等 Upsert)
+  3. user_profiles  — 会话级求职意图画像记忆 (thread_id + profile_key 联合唯一，幂等 Upsert)
 """
 
 import datetime
@@ -85,7 +85,7 @@ class UserResume(Base):
 
 
 # ==========================================
-# 🧊 4. 用户求职意图与长期记忆画像表模型 (Upsert 专属)
+# 🧊 4. 会话级求职意图画像表模型 (Upsert 专属)
 # ==========================================
 
 class UserProfile(Base):
@@ -94,11 +94,14 @@ class UserProfile(Base):
     id: Mapped[int] = mapped_column(
         Integer, primary_key=True, autoincrement=True, comment="自增主键"
     )
-    user_id: Mapped[str] = mapped_column(
-        String(64), nullable=False, index=True, comment="用户全局唯一ID"
+    thread_id: Mapped[str] = mapped_column(
+        String(128), nullable=False, index=True, comment="会话级记忆作用域 (thread_id)"
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True, comment="用户ID，仅作审计追溯"
     )
 
-    # 长期记忆特征键值对映射，如 target_company -> 字节跳动
+    # 会话特征键值对映射，如 target_company -> 字节跳动
     profile_key: Mapped[str] = mapped_column(
         String(128), nullable=False, comment="画像特征键，如 preferred_tech_stack"
     )
@@ -112,11 +115,11 @@ class UserProfile(Base):
         comment="特征被大模型捕获冷冻的时间",
     )
 
-    # 大厂工程防御规范：建立联合唯一索引，确保同一个用户的同一个特征键
-    # 在数据库中只有一条最新记录，方便 Upsert 幂等操作
+    # 会话级隔离：同一会话的同一特征键只保留一条最新记录（幂等 Upsert）；
+    # 不同会话互不覆盖、互不可见
     __table_args__ = (
         UniqueConstraint(
-            "user_id", "profile_key", name="uix_user_id_profile_key"
+            "thread_id", "profile_key", name="uix_thread_id_profile_key"
         ),
     )
 

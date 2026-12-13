@@ -27,13 +27,14 @@ import os
 from typing import Annotated, TypedDict, List
 
 from langchain_core.messages import BaseMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
 # 导入步骤1中通过20项压测的完全体武器库
-from src.tools.agent_tools import AGENT_TOOLS
+from src.tools.agent_tools import AGENT_TOOLS, get_user_profile, _extract_thread_id
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -226,7 +227,25 @@ def summarize_agent_history(state: AgentState) -> dict:
     }
 
 
-def call_agent_brain(state: AgentState):
+_PROFILE_INJECT_LIMIT = 20
+
+
+def _build_profile_block(config: RunnableConfig | None = None) -> str:
+    """把当前会话的画像拼成系统提示片段；无画像时返回空串。"""
+    try:
+        profile = get_user_profile(_extract_thread_id(config))
+    except Exception:
+        return ""
+    if not profile:
+        return ""
+    lines = "\n".join(
+        f"- {key}: {value}"
+        for key, value in list(profile.items())[:_PROFILE_INJECT_LIMIT]
+    )
+    return "\n\n【本会话已确认的求职画像（仅限当前会话，跨会话不可见）】\n" + lines
+
+
+def call_agent_brain(state: AgentState, config: RunnableConfig | None = None):
     """
     中央大脑节点：负责接收当前完整的状态快照（包含历史消息和简历底座），
     计算出下一步是调用工具还是直达用户。
@@ -275,6 +294,7 @@ def call_agent_brain(state: AgentState):
         "   随后再展示修改摘要和最终简历内容。\n\n"
         "9. 【个人信息保护】修改简历时严禁删除或篡改「个人基础信息」模块中的姓名、电话、邮箱，"
         "除非用户明确要求修改该字段。"
+        f"{_build_profile_block(config)}"
     ))
 
     # ── v7.2 消息完整性双向校验 ──
