@@ -38,6 +38,15 @@ v3.0 更新:
 import json
 import os
 import sys
+
+# Windows 控制台默认 GBK：日志里的 emoji 会触发 UnicodeEncodeError 并把整条 SSE 打断。
+# 启动时把标准流锁定为 UTF-8，编码不了的字符替换而非崩溃。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 import uuid
 import asyncio
 import re

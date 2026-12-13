@@ -90,6 +90,31 @@ _CLEAN_RESUME_RE = re.compile(
     re.IGNORECASE,
 )
 
+# ── 个人信息模块识别（用于丢模块兜底）──
+_PERSONAL_HEADING_KEYWORDS = ("个人基础信息", "个人信息", "基本信息", "个人资料")
+
+
+def _extract_personal_block(markdown: str) -> str:
+    """取出 Markdown 中的个人信息模块（## 标题 + 正文），没有则返回空串。"""
+    if not markdown:
+        return ""
+    for block in re.split(r"(?=^##\s)", markdown, flags=re.MULTILINE):
+        heading = block.split("\n", 1)[0]
+        if any(kw in heading for kw in _PERSONAL_HEADING_KEYWORDS):
+            return block.strip()
+    return ""
+
+
+def _ensure_personal_info(clean_md: str, original: str) -> str:
+    """编辑器偶发丢「个人基础信息」→ 原简历有而输出没有时原样补回。"""
+    if _extract_personal_block(clean_md):
+        return clean_md
+    personal = _extract_personal_block(original)
+    if not personal:
+        return clean_md
+    print("[editor] 护栏触发: 优化稿缺失「个人基础信息」模块，已从原简历补回")
+    return personal + "\n\n" + clean_md
+
 
 def _extract_clean_markdown(response_text: str) -> str:
     """从 LLM 响应中提取 <clean_resume>...</clean_resume> 内的纯净 Markdown，
@@ -130,6 +155,7 @@ XML 标签必须正确闭合，否则简历无法渲染。
 【铁律一】全量保留死命令 — 有内容的模块一个不删，空模块直接跳过
 ══════════════════════════════════════════════════════════
 你必须全量保留原简历中每个【有实质内容】的模块及其含金量数据。包括但不限于：
+  - 个人基础信息（姓名、电话、邮箱、求职意向）—— 必须原样保留，严禁删除、改名或省略
   - 教育背景
   - 实习经历（对在校生/应届生，严禁将"实习经历"改称"工作经历"！）
   - 项目经历
@@ -632,6 +658,7 @@ def editor_node(state: AgentState):
             }
 
         clean_md = _extract_clean_markdown(response_text)
+        clean_md = _ensure_personal_info(clean_md, resume)
         placeholder_count = clean_md.count("[请")
 
         print(f"[editor] 骨架模式完成, 输出 {len(clean_md)} 字符, 占位符 {placeholder_count} 处")
@@ -707,6 +734,8 @@ def editor_node(state: AgentState):
             "optimization_summary": "",
             "clean_resume_json": {},
         }
+
+    clean_md = _ensure_personal_info(clean_md, resume)
 
     # ── 构建优化说明 ──
     summary_lines = []

@@ -66,7 +66,7 @@ def compile_to_visual_payload(revised_resume: str) -> dict:
 
     Returns:
         {
-            "name": "周健恺",
+            "name": "（从简历中提取的姓名）",
             "contact": "手机：138-XXXX-XXXX | 邮箱：xxx@xxx.com",
             "skills": ["Python", "LangGraph", "ChromaDB", "FastAPI"],
             "main_resume_markdown": "全量简历 Markdown（已清洗裸奔星号）"
@@ -110,6 +110,8 @@ def compile_to_visual_payload(revised_resume: str) -> dict:
 
 def _extract_name(text: str) -> str:
     """从简历 Markdown 中提取纯中文姓名"""
+    # 兼容 `**姓名：** 张三` 与 `**姓名**：张三` 两种加粗写法
+    text = text.replace("**", "")
     match = _NAME_RE.search(text)
     if match:
         name = match.group(1).strip()
@@ -131,7 +133,7 @@ def _extract_name(text: str) -> str:
 
 def _clean_chinese_name(name: str) -> str:
     """清洗姓名：仅保留中文字符，去除拼音/英文/数字/括号"""
-    # 去掉括号内的拼音 (如 "周健恺(Zhou Jiankai)" → "周健恺")
+    # 去掉括号内的拼音 (如 "张三(Zhang San)" → "张三")
     name = re.sub(r"\([^)]*\)", "", name)
     name = re.sub(r"（[^）]*）", "", name)
     # 去掉英文字母和数字
