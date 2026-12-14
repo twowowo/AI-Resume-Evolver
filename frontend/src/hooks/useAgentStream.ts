@@ -20,6 +20,7 @@
 import { useCallback } from "react";
 import { parseSSEStream } from "@/lib/sse-parser";
 import { streamRequest } from "@/lib/api";
+import { mergeResumeMarkdown } from "@/lib/resume-merge";
 import { useAuth } from "@/contexts/AuthContext";
 
 function uuid(): string {
@@ -73,6 +74,9 @@ export function useAgentStream() {
     };
     dispatch({ type: "ADD_MESSAGE", payload: userLog });
 
+    // 本轮 patch_resume_tool 的补丁，流结束后合并回写，保证多轮基于最新版
+    const roundPatches: Record<string, string> = {};
+
     try {
       const response = await streamRequest("/api/agent/stream", {
         method: "POST",
@@ -101,6 +105,15 @@ export function useAgentStream() {
             const nd = frame.data as AgentNodeChangedData;
             const hasContent = nd?.content && nd.content.trim().length > 0;
 
+            for (const tc of nd?.tool_calls ?? []) {
+              if (tc?.name !== "patch_resume_tool") continue;
+              const section = tc.args?.section;
+              const content = tc.args?.new_content;
+              if (typeof section === "string" && typeof content === "string" && content.trim()) {
+                roundPatches[section] = content;
+              }
+            }
+
             // 首个真实非空 Token 抵达 → 熄灭思考锁
             if (hasContent) {
               dispatch({ type: "SET_THINKING", payload: false });
@@ -124,6 +137,12 @@ export function useAgentStream() {
             const endData = frame.data as { summary?: string; session_id?: string };
             if (endData?.session_id) {
               dispatch({ type: "SET_SESSION_ID", payload: endData.session_id });
+            }
+            if (Object.keys(roundPatches).length > 0) {
+              dispatch({
+                type: "SET_RESUME_TEXT",
+                payload: mergeResumeMarkdown(resumeText || "", roundPatches),
+              });
             }
             break;
           }

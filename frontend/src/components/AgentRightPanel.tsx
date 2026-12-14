@@ -3,6 +3,7 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import type { NodeLog } from "@/hooks/useAgentStream";
 import AgentCanvas, { extractSectionModifications, getCurrentSections, assembleMarkdown } from "./AgentCanvas";
+import { useAgentSession } from "@/contexts/AgentSessionContext";
 import A4PaperPreview from "./A4PaperPreview";
 import InsightDashboard, { type InsightItem } from "./InsightDashboard";
 
@@ -47,10 +48,14 @@ export default function AgentRightPanel({ nodeLogs }: Props) {
   const [activeTab, setActiveTab] = useState<RightTab>("canvas");
   const [a4Open, setA4Open] = useState(false);
   const prevInsightCountRef = useRef(0);
+  const { resumeText } = useAgentSession();
 
   const modifications = useMemo(() => extractSectionModifications(nodeLogs), [nodeLogs]);
   const sections = useMemo(() => getCurrentSections(modifications), [modifications]);
-  const fullMarkdown = useMemo(() => assembleMarkdown(sections), [sections]);
+  const fullMarkdown = useMemo(
+    () => assembleMarkdown(sections, resumeText),
+    [sections, resumeText]
+  );
   const hasAnyModification = modifications.length > 0;
 
   const insightItems = useMemo(() => extractInsightItems(nodeLogs), [nodeLogs]);
@@ -108,7 +113,7 @@ export default function AgentRightPanel({ nodeLogs }: Props) {
       {/* 内容区域 */}
       <div className="flex-1 overflow-hidden">
         {activeTab === "canvas" ? (
-          <AgentCanvas nodeLogs={nodeLogs} hideHeader />
+          <AgentCanvas nodeLogs={nodeLogs} hideHeader baseResume={resumeText} />
         ) : (
           <InsightDashboard items={insightItems} />
         )}

@@ -5,6 +5,7 @@ import { diffWords } from "diff";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { NodeLog } from "@/hooks/useAgentStream";
+import { SECTION_LABELS, mergeResumeMarkdown } from "@/lib/resume-merge";
 import A4PaperPreview from "./A4PaperPreview";
 
 // ── 类型定义 ──
@@ -21,18 +22,9 @@ export interface SectionModification {
 interface Props {
   nodeLogs: NodeLog[];
   hideHeader?: boolean;
+  /** 原始简历底座（未打补丁的全文），用于合并出完整简历 */
+  baseResume?: string;
 }
-
-// ── 常量 ──
-
-const SECTION_LABELS: Record<string, string> = {
-  basic: "个人基础信息",
-  skills: "核心技术栈",
-  projects: "项目经历",
-  campus: "校园经历",
-};
-
-const SECTION_ORDER = ["basic", "skills", "projects", "campus"];
 
 // ── 导出工具函数 ──
 
@@ -84,19 +76,13 @@ export function getCurrentSections(
   return sections;
 }
 
-/** 将四章节拼装为完整 Markdown（供 A4 预览使用） */
-export function assembleMarkdown(sections: Record<string, string>): string {
-  const parts: string[] = ["# 原始简历底座\n"];
-
-  for (const key of SECTION_ORDER) {
-    const label = SECTION_LABELS[key] ?? key;
-    const content = sections[key];
-    if (content) {
-      parts.push(`## ${label}\n${content}`);
-    }
-  }
-
-  return parts.length > 1 ? parts.join("\n\n") : "*暂无简历数据*";
+/** 原文底座 + 已 patch 章节 → 完整 Markdown（供 A4 预览使用） */
+export function assembleMarkdown(
+  sections: Record<string, string>,
+  baseMarkdown?: string
+): string {
+  const merged = mergeResumeMarkdown(baseMarkdown ?? "", sections);
+  return merged.trim() ? merged : "*暂无简历数据*";
 }
 
 // ── 词级 Diff 热力图组件 ──
@@ -148,7 +134,7 @@ function DiffHeatmap({
 
 // ── 组件主体 ──
 
-export default function AgentCanvas({ nodeLogs, hideHeader = false }: Props) {
+export default function AgentCanvas({ nodeLogs, hideHeader = false, baseResume = "" }: Props) {
   const [a4Open, setA4Open] = useState(false);
 
   const modifications = useMemo(() => {
@@ -169,11 +155,11 @@ export default function AgentCanvas({ nodeLogs, hideHeader = false }: Props) {
 
   const fullMarkdown = useMemo(() => {
     try {
-      return assembleMarkdown(currentSections);
+      return assembleMarkdown(currentSections, baseResume);
     } catch {
       return "*暂无简历数据*";
     }
-  }, [currentSections]);
+  }, [currentSections, baseResume]);
 
   const modifiedKeys = [
     ...new Set(modifications.map((m) => m.section)),

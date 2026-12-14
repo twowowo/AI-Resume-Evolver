@@ -21,7 +21,6 @@ import ModeSwitchGuard from "@/components/ModeSwitchGuard";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAgentSession, useAgentSessionDispatch, useGlobalAbortController } from "@/contexts/AgentSessionContext";
 import { usePipelineStream } from "@/hooks/usePipelineStream";
-import { useAgentStream } from "@/hooks/useAgentStream";
 
 type AppMode = "pipeline" | "agent";
 
@@ -35,26 +34,18 @@ export default function Home() {
   const agentDispatch = useAgentSessionDispatch();
   const { abort: globalAbort } = useGlobalAbortController();
 
-  // ── Pipeline 模式 AgentConsole 消息过滤时间戳 ──
-  // 切换到 Pipeline 模式 / 新建优化时更新，只显示该时间点之后的消息
-  const [pipelineChatSince, setPipelineChatSince] = useState<number>(Date.now());
-
-  // ── Pipeline 模式顶层状态：双 Hook 并网 ──
+  // ── Pipeline 模式顶层状态 ──
   const {
     state: pipelineState,
     isStreaming: pipelineStreaming,
     isGenerated,
     startPipeline,
+    chatLogs,
+    isChatting,
+    chatError,
+    startChat,
+    abortChat,
   } = usePipelineStream();
-
-  const {
-    nodeLogs: agentLogs,
-    isStreaming: agentStreaming,
-    isThinking: agentThinking,
-    error: agentError,
-    startStream: agentStartStream,
-    abort: agentAbort,
-  } = useAgentStream();
 
   const [originalResume, setOriginalResume] = useState("");
   const [forceInputMode, setForceInputMode] = useState(false);
@@ -72,10 +63,6 @@ export default function Home() {
     if (globalThinking || globalStreaming) {
       setPendingMode(target);
     } else {
-      // 从 Agent 跳回 Pipeline 时，重置消息过滤时间戳，确保聊天框干净
-      if (appMode === "agent" && target === "pipeline") {
-        setPipelineChatSince(Date.now());
-      }
       // 从 Pipeline 跳回 Agent 时，清空 Agent 会话避免聊天记录泄漏
       if (appMode === "pipeline" && target === "agent") {
         agentDispatch({ type: "RESET_SESSION" });
@@ -86,10 +73,6 @@ export default function Home() {
 
   const handleConfirmSwitch = useCallback(() => {
     globalAbort(); // 前端拉闸 → 后端 CancelledError → checkpoint 回滚
-    // 从 Agent 跳回 Pipeline 时，重置消息过滤时间戳
-    if (appMode === "agent" && pendingMode === "pipeline") {
-      setPipelineChatSince(Date.now());
-    }
     // 从 Pipeline 强制跳 Agent 时，清空 Agent 会话避免聊天记录泄漏
     if (appMode === "pipeline" && pendingMode === "agent") {
       agentDispatch({ type: "RESET_SESSION" });
@@ -110,7 +93,6 @@ export default function Home() {
     (resume: string, jd: string) => {
       setOriginalResume(resume);
       setForceInputMode(false);
-      setPipelineChatSince(Date.now());  // 新优化 → 聊天框重置
       startPipeline(resume, jd);
     },
     [startPipeline]
@@ -119,7 +101,6 @@ export default function Home() {
   // 从 Agent 对话模式切回输入模式（新建优化）
   const handleNewOptimize = useCallback(() => {
     setForceInputMode(true);
-    setPipelineChatSince(Date.now());  // 新优化 → 聊天框重置
   }, []);
 
   // ── 认证加载态 ──
@@ -238,13 +219,13 @@ export default function Home() {
                 /* 生成完成后 → Agent 微创精修对话 */
                 <div className="flex flex-col h-full">
                   <AgentConsole
-                    nodeLogs={agentLogs.filter(log => log.timestamp >= pipelineChatSince)}
-                    isStreaming={agentStreaming}
-                    isThinking={agentThinking}
-                    error={agentError}
-                    onSubmit={agentStartStream}
-                    onAbort={agentAbort}
-                    subtitle="✨ 基础简历已生成！已为您开启 Agent 特殊修改模式"
+                    nodeLogs={chatLogs}
+                    isStreaming={isChatting}
+                    isThinking={isChatting}
+                    error={chatError}
+                    onSubmit={startChat}
+                    onAbort={abortChat}
+                    subtitle="✨ 基础简历已生成！输入修改意见，右侧看板实时同步"
                   />
                   {/* 新建优化按钮 */}
                   <div className="flex-shrink-0 px-3 py-2 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-black">
