@@ -33,12 +33,22 @@ from src.tools.agent_tools import (
 # 夹具
 # ═══════════════════════════════════════
 
+THREAD_A = "test::profile::A"
+THREAD_B = "test::profile::B"
+
+
+def _cfg(thread_id: str) -> dict:
+    return {"configurable": {"thread_id": thread_id, "user_id": "test_user"}}
+
+
 @pytest.fixture(autouse=True)
 def _reset_memory():
-    """每个测试用例执行前清空内存画像，保证隔离性。"""
-    clear_user_profile()
+    """每个测试用例执行前清空测试会话画像，保证隔离性。"""
+    clear_user_profile(THREAD_A)
+    clear_user_profile(THREAD_B)
     yield
-    clear_user_profile()
+    clear_user_profile(THREAD_A)
+    clear_user_profile(THREAD_B)
 
 
 # ═══════════════════════════════════════
@@ -102,20 +112,20 @@ class TestPatchResumeTool:
 # ═══════════════════════════════════════
 
 class TestSaveUserProfileTool:
-    """用户画像冰冻 —— 内存句柄沉淀 + get/clear 全链路"""
+    """用户画像冰冻 —— 会话级（thread_id）沉淀 + get/clear 全链路"""
 
     def test_single_key_value_persisted(self):
-        """单键写入 → get_user_profile() 精确匹配。"""
-        result = save_user_profile_tool.invoke({
-            "key": "target_company",
-            "value": "字节跳动大模型团队",
-        })
+        """单键写入 → get_user_profile(thread_id) 精确匹配。"""
+        result = save_user_profile_tool.invoke(
+            {"key": "target_company", "value": "字节跳动大模型团队"},
+            config=_cfg(THREAD_A),
+        )
 
         assert result.startswith("【系统通知】")
         assert "target_company" in result
         assert "字节跳动大模型团队" in result
 
-        profile = get_user_profile()
+        profile = get_user_profile(THREAD_A)
         assert profile == {"target_company": "字节跳动大模型团队"}
 
     def test_multi_key_accumulates(self):
@@ -127,47 +137,57 @@ class TestSaveUserProfileTool:
         }
 
         for k, v in pairs.items():
-            result = save_user_profile_tool.invoke({"key": k, "value": v})
+            result = save_user_profile_tool.invoke(
+                {"key": k, "value": v}, config=_cfg(THREAD_A)
+            )
             assert result.startswith("【系统通知】")
 
-        profile = get_user_profile()
+        profile = get_user_profile(THREAD_A)
         assert profile == pairs
         assert len(profile) == 3
 
     def test_overwrite_existing_key(self):
         """重复键覆写：后写入的值覆盖前者。"""
-        save_user_profile_tool.invoke({
-            "key": "target_company",
-            "value": "腾讯",
-        })
-        save_user_profile_tool.invoke({
-            "key": "target_company",
-            "value": "华为",
-        })
+        save_user_profile_tool.invoke(
+            {"key": "target_company", "value": "腾讯"}, config=_cfg(THREAD_A)
+        )
+        save_user_profile_tool.invoke(
+            {"key": "target_company", "value": "华为"}, config=_cfg(THREAD_A)
+        )
 
-        profile = get_user_profile()
+        profile = get_user_profile(THREAD_A)
         assert profile == {"target_company": "华为"}
         assert len(profile) == 1
 
     def test_clear_resets_store(self):
-        """clear_user_profile() 彻底清空物理画像。"""
-        save_user_profile_tool.invoke({
-            "key": "target_company",
-            "value": "字节跳动",
-        })
-        before = get_user_profile()
+        """clear_user_profile(thread_id) 彻底清空该会话画像。"""
+        save_user_profile_tool.invoke(
+            {"key": "target_company", "value": "字节跳动"}, config=_cfg(THREAD_A)
+        )
+        before = get_user_profile(THREAD_A)
         assert len(before) == 1
 
-        clear_user_profile()
-        after = get_user_profile()
+        clear_user_profile(THREAD_A)
+        after = get_user_profile(THREAD_A)
         assert after == {}
+
+    def test_sessions_are_isolated(self):
+        """会话级隔离：A 会话写入的画像，B 会话不可见。"""
+        save_user_profile_tool.invoke(
+            {"key": "target_company", "value": "阿里巴巴"}, config=_cfg(THREAD_A)
+        )
+        assert get_user_profile(THREAD_A) == {"target_company": "阿里巴巴"}
+        assert get_user_profile(THREAD_B) == {}
+
+        clear_user_profile(THREAD_A)
+        assert get_user_profile(THREAD_A) == {}
 
     def test_missing_key_raises(self):
         """缺少 key → pydantic ValidationError。"""
         from pydantic import ValidationError
 
         with pytest.raises(ValidationError):
-            save_user_profile_tool.invoke({"value": "没有 key"})
+            save_user_profile_tool.invoke({"value": "没有 key"}, config=_cfg(THREAD_A))
 
 
 # ═══════════════════════════════════════
@@ -235,11 +255,19 @@ class TestTavilySearchTool:
 # ═══════════════════════════════════════
 
 def test_agent_tools_count():
-    """确保 AGENT_TOOLS 始终包含 3 把武器。"""
+    """确保 AGENT_TOOLS 始终包含 7 把武器。"""
     from src.tools.agent_tools import AGENT_TOOLS
 
-    assert len(AGENT_TOOLS) == 3
+    assert len(AGENT_TOOLS) == 7
 
     names = {t.name for t in AGENT_TOOLS}
-    expected = {"tavily_search_tool", "patch_resume_tool", "save_user_profile_tool"}
+    expected = {
+        "tavily_search_tool",
+        "patch_resume_tool",
+        "save_user_profile_tool",
+        "get_current_system_time",
+        "probe_host_environment",
+        "calculate_precise_metrics",
+        "search_golden_cases_tool",
+    }
     assert names == expected, f"工具清单漂移: {names} != {expected}"
