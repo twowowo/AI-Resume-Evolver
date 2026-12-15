@@ -9,7 +9,7 @@ v2.5 MockInterviewer 节点 —— 压力测试追问链生成器
 import json
 import re
 from src.state import AgentState
-from src.utils.llm import get_pro_client
+from src.utils.llm import get_flash_client
 
 INTERVIEWER_SYSTEM_PROMPT = """你是一位严厉的中厂核心技术架构师，拥有 12 年后端架构经验，
 面试过 500+ 候选人。你极端厌恶简历注水和表面功夫。
@@ -136,7 +136,7 @@ def interviewer_node(state: AgentState):
     print(f"[interviewer] 靶子简历 {len(revised_resume)} 字符, JD {len(jd)} 字符")
 
     try:
-        llm = get_pro_client()
+        llm = get_flash_client()
         full_prompt = INTERVIEWER_SYSTEM_PROMPT + "\n\n" + prompt
         response = llm.invoke(full_prompt)
         content = response.content if hasattr(response, "content") else str(response)

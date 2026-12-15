@@ -10,7 +10,7 @@ v2.0-alpha Polisher 节点 —— 精准外科式简历精修
 
 import os
 from src.state import AgentState
-from src.utils.llm import get_pro_client
+from src.utils.llm import get_flash_client
 
 
 POLISHER_SYSTEM_PROMPT = """你是一位年薪 200 万的顶级简历精修师，你的任务不是重写整份简历，
@@ -132,7 +132,7 @@ def polisher_node(state: AgentState):
     print(f"[polisher] 目标: {feedback[:200]}..." if feedback else f"[polisher] 模式: {mode_label}")
 
     try:
-        llm = get_pro_client()
+        llm = get_flash_client()
         response = llm.invoke(prompt)
         content = response.content if hasattr(response, "content") else str(response)
         from src.utils.text_sanitizer import sanitize_resume_text

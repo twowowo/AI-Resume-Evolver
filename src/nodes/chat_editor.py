@@ -8,10 +8,9 @@ v3.0 Chat Editor 节点 —— 交互模式增量编辑 + XML 物理隔离
   - 严禁篡改无关章节，锁定原有排版逻辑
 """
 
-import os
 import re
 from src.state import AgentState
-from src.utils.llm import get_flash_client, get_pro_client
+from src.utils.llm import get_flash_client
 
 _CLEAN_RESUME_RE = re.compile(
     r"<clean_resume>\s*([\s\S]*?)\s*</clean_resume>",
@@ -117,10 +116,9 @@ def chat_editor_node(state: AgentState) -> dict:
           f"feedback={len(eval_feedback)} 字符, resume={len(current_resume)} 字符")
 
     try:
-        use_pro = os.getenv("USE_PRO_MODEL", "false").lower() == "true"
-        model_label = "DeepSeek-V4-Pro" if use_pro else "DeepSeek-V4-Flash"
+        model_label = "DeepSeek-V4-Flash"
         print(f"[chat_editor] 调用 {model_label} ({mode_label})...")
-        llm = get_pro_client() if use_pro else get_flash_client()
+        llm = get_flash_client()
         response = llm.invoke(prompt)
         response_text = response.content if hasattr(response, "content") else str(response)
         response_text = response_text.strip()
